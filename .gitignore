@@ -1,0 +1,30 @@
+# --- Build output -----------------------------------------------------------
+build/
+app/build/
+dist/
+.gradle/
+.gradle-home/
+captures/
+*.iml
+.idea/
+
+# --- Local machine config ---------------------------------------------------
+local.properties
+keystore.properties
+*.jks
+*.keystore
+
+# --- Local toolchain (SDK + Gradle download, several GB) --------------------
+.toolchain/
+
+# --- OS / editor junk -------------------------------------------------------
+.DS_Store
+Thumbs.db
+*.log
+.build-*.txt
+
+# --- Kotlin session files ---------------------------------------------------
+.kotlin/
+
+# --- Local GitHub export folder ---------------------------------------------
+github/

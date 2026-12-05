@@ -22,8 +22,27 @@ android {
         applicationId = "com.mangashelf.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.2.6"
+        versionCode = 11
+        versionName = "1.3.1"
+    }
+
+    // Two editions: fully offline, or online with a GitHub release check.
+    flavorDimensions += "edition"
+    productFlavors {
+        create("offline") {
+            dimension = "edition"
+            buildConfigField("boolean", "ONLINE", "false")
+            buildConfigField("String", "UPDATE_API", "\"\"")
+        }
+        create("online") {
+            dimension = "edition"
+            buildConfigField("boolean", "ONLINE", "true")
+            buildConfigField(
+                "String",
+                "UPDATE_API",
+                "\"https://api.github.com/repos/NILNILL/MangaShelf/releases/latest\"",
+            )
+        }
     }
 
     signingConfigs {
@@ -64,6 +83,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     // Release lint is not needed for a side-loaded personal app and it pins an

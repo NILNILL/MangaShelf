@@ -34,6 +34,7 @@ class Prefs(context: Context) {
         val NOVEL_THEME = stringPreferencesKey("novel_theme")
         val APP_THEME = stringPreferencesKey("app_theme")
         val AUTO_NOMEDIA = booleanPreferencesKey("auto_nomedia")
+        val SKIPPED_VERSION = stringPreferencesKey("skipped_version")
 
         /** v1.0.0 stored a single tree uri here; migrated once into [ROOTS]. */
         val LEGACY_TREE_URI = stringPreferencesKey("tree_uri")
@@ -58,6 +59,8 @@ class Prefs(context: Context) {
     val appTheme: Flow<AppTheme> = dataStore.data.map { AppTheme.fromKey(it[Keys.APP_THEME]) }
 
     val autoNomedia: Flow<Boolean> = dataStore.data.map { it[Keys.AUTO_NOMEDIA] ?: true }
+
+    val skippedVersion: Flow<String> = dataStore.data.map { it[Keys.SKIPPED_VERSION] ?: "" }
 
     val progress: Flow<Map<String, ReadingProgress>> = dataStore.data.map { decodeProgress(it[Keys.PROGRESS]) }
 
@@ -102,6 +105,10 @@ class Prefs(context: Context) {
 
     suspend fun setAppTheme(theme: AppTheme) {
         dataStore.edit { it[Keys.APP_THEME] = theme.key }
+    }
+
+    suspend fun setSkippedVersion(version: String) {
+        dataStore.edit { it[Keys.SKIPPED_VERSION] = version }
     }
 
     suspend fun setAutoNomedia(enabled: Boolean) {

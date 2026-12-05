@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.mangashelf.reader.BuildConfig
 import com.mangashelf.reader.data.AppTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -49,6 +50,10 @@ fun SettingsScreen(
     autoNomedia: Boolean,
     onThemeChange: (AppTheme) -> Unit,
     onAutoNomediaChange: (Boolean) -> Unit,
+    onCheckUpdate: () -> Unit,
+    updateChecking: Boolean,
+    skippedVersion: String,
+    onClearSkipped: () -> Unit,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -120,6 +125,48 @@ fun SettingsScreen(
 
             Spacer(Modifier.size(24.dp))
             SectionTitle("关于")
+            if (BuildConfig.ONLINE) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !updateChecking, onClick = onCheckUpdate)
+                        .padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("检测更新", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            text = if (updateChecking) {
+                                "正在检查…"
+                            } else {
+                                "通过 GitHub Releases 检查最新版本"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        text = if (updateChecking) "…" else "检查",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (skippedVersion.isNotBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onClearSkipped)
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "已跳过版本 ${skippedVersion}（点击恢复提示）",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),

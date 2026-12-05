@@ -1,5 +1,7 @@
 package com.mangashelf.reader
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -26,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mangashelf.reader.ui.AppViewModel
 import com.mangashelf.reader.ui.LibraryUiState
@@ -33,6 +36,7 @@ import com.mangashelf.reader.ui.library.LibraryScreen
 import com.mangashelf.reader.ui.reader.NovelReaderScreen
 import com.mangashelf.reader.ui.reader.ReaderScreen
 import com.mangashelf.reader.ui.settings.SettingsScreen
+import com.mangashelf.reader.ui.settings.UpdateDialog
 import com.mangashelf.reader.ui.theme.MangaTheme
 
 class MainActivity : ComponentActivity() {
@@ -56,6 +60,7 @@ class MainActivity : ComponentActivity() {
 private fun AppRoot(state: LibraryUiState, viewModel: AppViewModel) {
     var chromeVisible by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    val context = LocalContext.current
 
     val picker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
@@ -127,6 +132,10 @@ private fun AppRoot(state: LibraryUiState, viewModel: AppViewModel) {
                 autoNomedia = state.autoNomedia,
                 onThemeChange = viewModel::setAppTheme,
                 onAutoNomediaChange = viewModel::setAutoNomedia,
+                onCheckUpdate = { viewModel.checkForUpdates(manual = true) },
+                updateChecking = state.updateChecking,
+                skippedVersion = state.skippedVersion,
+                onClearSkipped = viewModel::clearSkippedVersion,
                 onBack = { showSettings = false },
             )
         }
@@ -182,6 +191,32 @@ private fun AppRoot(state: LibraryUiState, viewModel: AppViewModel) {
             },
             title = { Text("出错了") },
             text = { Text(error) },
+        )
+    }
+
+    state.infoMessage?.let { message ->
+        AlertDialog(
+            onDismissRequest = viewModel::clearInfoMessage,
+            confirmButton = {
+                TextButton(onClick = viewModel::clearInfoMessage) { Text("好") }
+            },
+            title = { Text("提示") },
+            text = { Text(message) },
+        )
+    }
+
+    state.updateInfo?.let { info ->
+        UpdateDialog(
+            info = info,
+            currentVersion = BuildConfig.VERSION_NAME,
+            onDownload = {
+                runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(info.downloadUrl)))
+                }
+                viewModel.dismissUpdate()
+            },
+            onSkip = { viewModel.skipUpdate(info.version) },
+            onLater = { viewModel.dismissUpdate() },
         )
     }
 }

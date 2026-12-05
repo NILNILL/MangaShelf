@@ -6,8 +6,10 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,6 +50,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Archive
@@ -118,6 +121,7 @@ import com.mangashelf.reader.data.SortMode
 import com.mangashelf.reader.ui.LibraryUiState
 import com.mangashelf.reader.ui.latestProgressFor
 import com.mangashelf.reader.ui.progressFor
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1052,6 +1056,7 @@ private fun folderSubtitle(folder: MangaFolder, progress: ReadingProgress?): Str
     return parts.joinToString(" · ")
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FlatChapterList(
     sections: List<FlatSection>,
@@ -1062,72 +1067,46 @@ private fun FlatChapterList(
     scrollPosition: (String) -> ScrollPos?,
 ) {
     if (sections.all { it.folders.isEmpty() }) {
-        EmptyHint("没有找到章节", "这些文件夹下面没有包含图片或 PDF / 小说的文件夹。")
+        EmptyHint("没有找到内容", "这些文件夹下面没有可阅读的漫画或小说。")
         return
     }
-    var filter by remember { mutableStateOf<String?>(null) }
-    val visible = sections.filter { filter == null || it.root.key == filter }
     val start = scrollPosition("flat")
-
-    Column(Modifier.fillMaxSize()) {
-        // Choose which library folder to show: 全部 or one specific root.
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            item(key = "filter-all") {
-                FilterChip(
-                    selected = filter == null,
-                    onClick = { filter = null },
-                    label = { Text("全部") },
-                )
-            }
-            items(sections, key = { "filter-${it.root.key}" }) { section ->
-                FilterChip(
-                    selected = filter == section.root.key,
-                    onClick = { filter = section.root.key },
-                    label = { Text(section.root.name.ifBlank { "文件夹" }) },
-                )
-            }
+    key("flat") {
+        val gridState = rememberLazyGridState(
+            initialFirstVisibleItemIndex = start?.index ?: 0,
+            initialFirstVisibleItemScrollOffset = start?.offset ?: 0,
+        )
+        LaunchedEffect(gridState) {
+            snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
+                .collect { (index, offset) -> onSaveScroll("flat", index, offset) }
         }
-
-        key("flat-${filter ?: "all"}") {
-            val gridState = rememberLazyGridState(
-                initialFirstVisibleItemIndex = start?.index ?: 0,
-                initialFirstVisibleItemScrollOffset = start?.offset ?: 0,
-            )
-            LaunchedEffect(gridState) {
-                snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
-                    .collect { (index, offset) -> onSaveScroll("flat", index, offset) }
-            }
-            LazyHorizontalGrid(
-                rows = GridCells.Fixed(3),
-                state = gridState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                visible.forEach { section ->
-                    item(span = { GridItemSpan(maxLineSpan) }, key = "sec-${section.root.key}") {
-                        RootColumn(section) { filter = section.root.key }
-                    }
-                    items(
-                        items = section.folders,
-                        key = { folder -> "${section.root.key}|${folder.docId}" },
-                    ) { folder ->
-                        FlatChapterCard(
-                            folder = folder,
-                            progress = progressFor(progress, section.root.key, folder.relativePath),
-                            onClick = {
-                                if (folder.pdfCount > 0 || folder.novelCount > 0) {
-                                    onOpenBook(folder, section.root)
-                                } else {
-                                    onOpenChapter(folder, section.root)
-                                }
-                            },
-                        )
-                    }
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            state = gridState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 88.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            sections.forEach { section ->
+                item(span = { GridItemSpan(maxLineSpan) }, key = "root-${section.root.key}") {
+                    RootSectionHeader(section)
+                }
+                items(
+                    items = section.folders,
+                    key = { folder -> "${section.root.key}|${folder.docId}" },
+                ) { folder ->
+                    CompactFolderCard(
+                        folder = folder,
+                        progress = progressFor(progress, section.root.key, folder.relativePath),
+                        onClick = {
+                            if (folder.pdfCount > 0 || folder.novelCount > 0) {
+                                onOpenBook(folder, section.root)
+                            } else {
+                                onOpenChapter(folder, section.root)
+                            }
+                        },
+                    )
                 }
             }
         }
@@ -1135,83 +1114,126 @@ private fun FlatChapterList(
 }
 
 @Composable
-private fun RootColumn(section: FlatSection, onClick: () -> Unit) {
-    Card(
+private fun RootSectionHeader(section: FlatSection) {
+    Row(
         modifier = Modifier
-            .width(104.dp)
-            .fillMaxHeight()
-            .clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+            .fillMaxWidth()
+            .padding(top = 12.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(
+        Box(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(10.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = section.root.name.ifBlank { "文件夹" },
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                maxLines = 4,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = "${section.folders.size} 部",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
-            )
-        }
+                .size(width = 4.dp, height = 18.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(MaterialTheme.colorScheme.primary),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = section.root.name.ifBlank { "文件夹" },
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = "${section.folders.size} 部",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FlatChapterCard(folder: MangaFolder, progress: ReadingProgress?, onClick: () -> Unit) {
+private fun CompactFolderCard(
+    folder: MangaFolder,
+    progress: ReadingProgress?,
+    onClick: () -> Unit,
+) {
+    var showFullName by remember(folder.docId) { mutableStateOf(false) }
+    LaunchedEffect(showFullName) {
+        if (showFullName) {
+            delay(4000)
+            showFullName = false
+        }
+    }
+    val type = folderTypeBadge(folder)
     val unit = when {
         folder.imageCount > 0 -> "${folder.imageCount} 页"
         folder.pdfCount > 0 -> "${folder.pdfCount} 话"
         folder.novelCount > 0 -> "${folder.novelCount} 章"
-        else -> "空"
+        else -> ""
     }
+
     Card(
         modifier = Modifier
-            .width(196.dp)
-            .fillMaxHeight()
-            .clickable(onClick = onClick),
+            .fillMaxWidth()
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = { showFullName = !showFullName },
+            ),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column {
-                Text(
-                    text = folderTypeBadge(folder) ?: "",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = folder.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+        Column {
+            val thumb = folder.thumbnail
+            if (thumb != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(104.dp)
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                ) {
+                    AsyncImage(
+                        model = thumb,
+                        contentDescription = folder.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    if (progress != null && progress.total > 0) {
+                        LinearProgressIndicator(
+                            progress = { ((progress.page + 1).toFloat() / progress.total).coerceIn(0f, 1f) },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(2.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                        )
+                    }
+                }
             }
-            Column {
-                Text(
-                    text = unit,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (progress != null && progress.total > 0) {
+            Row(
+                modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Column(Modifier.weight(1f)) {
                     Text(
-                        text = "读到 ${(progress.page + 1).coerceAtMost(progress.total)}/${progress.total}",
+                        text = folder.name,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = if (showFullName) Int.MAX_VALUE else 2,
+                        overflow = if (showFullName) TextOverflow.Clip else TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = listOfNotNull(type, unit.ifBlank { null }).joinToString(" · "),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .clickable { showFullName = !showFullName },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.MoreHoriz,
+                        contentDescription = "显示全名",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }

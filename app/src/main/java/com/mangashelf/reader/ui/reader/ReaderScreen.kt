@@ -6,7 +6,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
@@ -17,13 +16,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
@@ -40,12 +37,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -56,10 +51,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -70,7 +64,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import com.mangashelf.reader.data.ChapterRef
 import com.mangashelf.reader.data.Page
 import com.mangashelf.reader.data.PageKind
 import com.mangashelf.reader.data.PdfPageRenderer
@@ -83,10 +76,10 @@ import java.io.File
 import kotlin.math.roundToInt
 
 /**
- * Reader with two modes. A single tap toggles the chrome: title (manga name),
- * current chapter, page progress, chapter arrows and the chapter list button.
+ * Reader for image/PDF chapters. Pinch zooms the whole canvas (all pages move
+ * together), and zoom never goes below the normal 1x size.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ReaderScreen(
     session: ReaderSession,
@@ -104,7 +97,6 @@ fun ReaderScreen(
 ) {
     val chapter = session.chapter
     val pages = chapter.pages
-    var zoomed by remember { mutableStateOf(false) }
     var showChapters by remember { mutableStateOf(false) }
 
     val pagerState = rememberPagerState(
@@ -116,11 +108,41 @@ fun ReaderScreen(
     )
     val scope = rememberCoroutineScope()
 
+    // Canvas zoom shared by every page.
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    var viewport by remember { mutableStateOf(IntSize.Zero) }
+
+    val transformState = rememberTransformableState { zoomChange, panChange, _ ->
+        val next = (scale * zoomChange).coerceIn(1f, 6f)
+        if (next <= 1.001f) {
+            scale = 1f
+            offset = Offset.Zero
+            return@rememberTransformableState
+        }
+        scale = next
+        val maxX = viewport.width * (next - 1f) / 2f
+        val maxY = viewport.height * (next - 1f) / 2f
+        offset = if (mode == ReaderMode.WEBTOON) {
+            // Webtoon keeps scrolling vertically; drag only pans horizontally.
+            Offset((offset.x + panChange.x).coerceIn(-maxX, maxX), 0f)
+        } else {
+            Offset(
+                (offset.x + panChange.x).coerceIn(-maxX, maxX),
+                (offset.y + panChange.y).coerceIn(-maxY, maxY),
+            )
+        }
+        if (mode == ReaderMode.WEBTOON) {
+            listState.dispatchRawDelta(-panChange.y)
+        }
+    }
+
     val currentIndex = if (mode == ReaderMode.PAGED) pagerState.currentPage else listState.firstVisibleItemIndex
 
     // Keep both readers at the same position when the mode is switched.
     LaunchedEffect(mode) {
-        zoomed = false
+        scale = 1f
+        offset = Offset.Zero
         if (mode == ReaderMode.WEBTOON) {
             val target = pagerState.currentPage.coerceIn(0, pages.lastIndex)
             if (listState.firstVisibleItemIndex != target) listState.scrollToItem(target)
@@ -145,34 +167,43 @@ fun ReaderScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black),
+            .background(Color.Black)
+            .onSizeChanged { viewport = it },
     ) {
-        when (mode) {
-            ReaderMode.PAGED -> HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize(),
-                userScrollEnabled = !zoomed,
-            ) { index ->
-                ZoomableImage(
-                    page = pages[index],
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = offset.x
+                    translationY = offset.y
+                }
+                .pointerInput(Unit) {
+                    detectTapGestures { onToggleChrome() }
+                }
+                .transformable(
+                    state = transformState,
+                    canPan = { scale > 1.001f },
+                ),
+        ) {
+            when (mode) {
+                ReaderMode.PAGED -> HorizontalPager(
+                    state = pagerState,
                     modifier = Modifier.fillMaxSize(),
-                    resetKey = pagerState.currentPage,
-                    onTap = onToggleChrome,
-                    onZoomChanged = { zoomed = it },
-                )
-            }
+                    userScrollEnabled = scale <= 1.001f,
+                ) { index ->
+                    PageImage(page = pages[index], modifier = Modifier.fillMaxSize())
+                }
 
-            ReaderMode.WEBTOON -> LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                userScrollEnabled = !zoomed,
-            ) {
-                itemsIndexed(pages, key = { _, page -> page.key }) { _, page ->
-                    WebtoonPage(
-                        page = page,
-                        onTap = onToggleChrome,
-                        onZoomChanged = { zoomed = it },
-                    )
+                ReaderMode.WEBTOON -> LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    userScrollEnabled = scale <= 1.001f,
+                ) {
+                    itemsIndexed(pages, key = { _, page -> page.key }) { _, page ->
+                        WebtoonPage(page = page)
+                    }
                 }
             }
         }
@@ -203,6 +234,7 @@ fun ReaderScreen(
                     append("${(currentIndex + 1).coerceAtMost(pages.size)} / ${pages.size}")
                     append(if (mode == ReaderMode.PAGED) " · 翻页" else " · 条漫")
                     if (dim > 0.01f) append(" · 夜间")
+                    if (scale > 1.001f) append(" · ${"%.1f".format(scale)}×")
                 },
                 mode = mode,
                 dimActive = dim > 0.01f,
@@ -255,9 +287,9 @@ fun ReaderScreen(
         ChapterSheet(
             chapters = session.chapters,
             currentIndex = session.chapterIndex,
-            onSelect = { index ->
+            onSelect = {
                 showChapters = false
-                onSelectChapter(index)
+                onSelectChapter(it)
             },
             onDismiss = { showChapters = false },
         )
@@ -279,11 +311,7 @@ private fun ReaderTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color.Black.copy(alpha = 0.82f), Color.Transparent),
-                ),
-            )
+            .background(Color.Black.copy(alpha = 0.82f))
             .statusBarsPadding()
             .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -350,11 +378,7 @@ private fun ReaderProgressBar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f)),
-                ),
-            )
+            .background(Color.Black.copy(alpha = 0.9f))
             .navigationBarsPadding()
             .padding(horizontal = 12.dp, vertical = 4.dp),
     ) {
@@ -429,11 +453,7 @@ private fun ReaderProgressBar(
 }
 
 @Composable
-private fun WebtoonPage(
-    page: Page,
-    onTap: () -> Unit,
-    onZoomChanged: (Boolean) -> Unit,
-) {
+private fun WebtoonPage(page: Page) {
     var aspect by remember(page.key) { mutableFloatStateOf(1.4f) }
     Box(
         modifier = Modifier
@@ -441,11 +461,9 @@ private fun WebtoonPage(
             .aspectRatio(aspect)
             .background(Color.Black),
     ) {
-        ZoomableImage(
+        PageImage(
             page = page,
             modifier = Modifier.fillMaxSize(),
-            onTap = onTap,
-            onZoomChanged = onZoomChanged,
             onAspectLoaded = { value ->
                 if (value.isFinite() && value > 0.05f) aspect = value.coerceIn(0.2f, 8f)
             },
@@ -453,48 +471,25 @@ private fun WebtoonPage(
     }
 }
 
-/**
- * A single page: single tap is passed to the reader (chrome toggle), pinch
- * zooms 1x..6x about the center, and while zoomed a drag pans the image.
- * PDF pages are rendered to a cache file first and then treated like images.
- */
-@OptIn(ExperimentalFoundationApi::class)
+/** Renders one image or PDF page. Zooming is handled by the reader canvas. */
 @Composable
-fun ZoomableImage(
+fun PageImage(
     page: Page,
     modifier: Modifier = Modifier,
-    resetKey: Any? = null,
-    onTap: () -> Unit = {},
-    onZoomChanged: (Boolean) -> Unit = {},
     onAspectLoaded: (Float) -> Unit = {},
 ) {
     val context = LocalContext.current
-    val zoom = remember(page.key) { ZoomState() }
-    val isZoomed = zoom.scale > 1.001f
-    val transformState = rememberTransformableState { zoomChange, panChange, _ ->
-        zoom.apply(zoomChange, panChange)
-    }
-
     var pdfFile by remember(page.key) { mutableStateOf<File?>(null) }
     var pdfFailed by remember(page.key) { mutableStateOf(false) }
 
+    // Decode well above the screen size so zooming and downscaling stay sharp.
+    val screenWidth = context.resources.displayMetrics.widthPixels
+    val decodeWidth = (screenWidth * DECODE_SCALE).toInt().coerceIn(1080, MAX_DECODE_WIDTH)
+
     LaunchedEffect(page.key) {
         if (page.kind == PageKind.PDF) {
-            val widthPx = (context.resources.displayMetrics.widthPixels * 1.5f)
-                .toInt()
-                .coerceIn(720, 2000)
-            val file = PdfPageRenderer.get(context).render(page.uri, page.pdfPage, widthPx)
+            val file = PdfPageRenderer.get(context).render(page.uri, page.pdfPage, decodeWidth)
             if (file != null) pdfFile = file else pdfFailed = true
-        }
-    }
-
-    LaunchedEffect(resetKey) {
-        if (resetKey != null) zoom.reset()
-    }
-    LaunchedEffect(isZoomed) { onZoomChanged(isZoomed) }
-    DisposableEffect(page.key) {
-        onDispose {
-            if (zoom.scale > 1.001f) onZoomChanged(false)
         }
     }
 
@@ -503,19 +498,7 @@ fun ZoomableImage(
         PageKind.PDF -> pdfFile?.let { Uri.fromFile(it) }
     }
 
-    Box(
-        modifier = modifier
-            .onSizeChanged { zoom.size = it }
-            .clipToBounds()
-            .pointerInput(page.key) {
-                detectTapGestures { onTap() }
-            }
-            .transformable(
-                state = transformState,
-                canPan = { zoom.scale > 1.001f },
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
         if (model == null) {
             if (pdfFailed) {
                 Text(
@@ -528,17 +511,16 @@ fun ZoomableImage(
             }
         } else {
             AsyncImage(
-                model = ImageRequest.Builder(context).data(model).crossfade(false).build(),
+                model = ImageRequest.Builder(context)
+                    .data(model)
+                    .size(decodeWidth, decodeWidth * 8)
+                    .allowRgb565(false)
+                    .crossfade(false)
+                    .build(),
                 contentDescription = page.name,
                 contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = zoom.scale
-                        scaleY = zoom.scale
-                        translationX = zoom.offset.x
-                        translationY = zoom.offset.y
-                    },
+                filterQuality = FilterQuality.High,
+                modifier = Modifier.fillMaxSize(),
                 onSuccess = { success ->
                     val intrinsic = success.painter.intrinsicSize
                     if (intrinsic.width > 0f && intrinsic.height > 0f) {
@@ -550,33 +532,5 @@ fun ZoomableImage(
     }
 }
 
-private class ZoomState {
-    var scale by mutableFloatStateOf(1f)
-    var offset by mutableStateOf(Offset.Zero)
-    var size by mutableStateOf(IntSize.Zero)
-
-    fun reset() {
-        scale = 1f
-        offset = Offset.Zero
-    }
-
-    fun apply(zoomChange: Float, panChange: Offset) {
-        if (size.width == 0 || size.height == 0) return
-        val nextScale = (scale * zoomChange).coerceIn(1f, 6f)
-        if (nextScale <= 1.001f) {
-            reset()
-            return
-        }
-        scale = nextScale
-        offset = clamp(offset + panChange)
-    }
-
-    private fun clamp(candidate: Offset): Offset {
-        val maxX = size.width * (scale - 1f) / 2f
-        val maxY = size.height * (scale - 1f) / 2f
-        return Offset(
-            x = candidate.x.coerceIn(-maxX, maxX),
-            y = candidate.y.coerceIn(-maxY, maxY),
-        )
-    }
-}
+private const val DECODE_SCALE = 1.5f
+private const val MAX_DECODE_WIDTH = 1800

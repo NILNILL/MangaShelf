@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.mangashelf.reader.BuildConfig
 import com.mangashelf.reader.data.ArchiveExtractor
 import com.mangashelf.reader.data.ArchiveFile
 import com.mangashelf.reader.data.AppTheme
@@ -34,6 +35,8 @@ import com.mangashelf.reader.data.RootFolder
 import com.mangashelf.reader.data.SafWriter
 import com.mangashelf.reader.data.ScrollPos
 import com.mangashelf.reader.data.SortMode
+import com.mangashelf.reader.data.UpdateChecker
+import com.mangashelf.reader.data.UpdateInfo
 import com.mangashelf.reader.util.NaturalOrder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -88,6 +91,10 @@ data class LibraryUiState(
     val novelTheme: NovelTheme = NovelTheme.PAPER,
     val appTheme: AppTheme = AppTheme.DARK,
     val autoNomedia: Boolean = true,
+    val updateInfo: UpdateInfo? = null,
+    val updateChecking: Boolean = false,
+    val skippedVersion: String = "",
+    val infoMessage: String? = null,
     val extraction: ExtractionState? = null,
     val needsPicker: Boolean = false,
     val error: String? = null,
@@ -127,6 +134,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             cache.restore()
             restoreLibrary()
         }
+        if (BuildConfig.ONLINE) {
+            viewModelScope.launch { checkForUpdates(manual = false) }
+        }
     }
 
     private fun collectPreferences() {
@@ -144,6 +154,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             prefs.autoNomedia.collect { enabled -> _state.update { it.copy(autoNomedia = enabled) } }
+        }
+        viewModelScope.launch {
+            prefs.skippedVersion.collect { version -> _state.update { it.copy(skippedVersion = version) } }
         }
         viewModelScope.launch {
             prefs.progress.collect { map -> _state.update { it.copy(progress = map) } }
@@ -927,6 +940,49 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setAutoNomedia(enabled: Boolean) {
         _state.update { it.copy(autoNomedia = enabled) }
         viewModelScope.launch { prefs.setAutoNomedia(enabled) }
+    }
+
+    // ------------------------------------------------------------ update check
+
+    fun checkForUpdates(manual: Boolean = true) {
+        if (!BuildConfig.ONLINE) return
+        if (_state.value.updateChecking) return
+        viewModelScope.launch {
+            _state.update { it.copy(updateChecking = true, infoMessage = null) }
+            val info = UpdateChecker.check(BuildConfig.UPDATE_API, BuildConfig.VERSION_NAME)
+            val skipped = _state.value.skippedVersion
+            val show = info != null && (manual || info.version != skipped)
+            _state.update {
+                it.copy(
+                    updateChecking = false,
+                    updateInfo = if (show) info else null,
+                    infoMessage = if (info == null && manual) {
+                        "已是最新版本（${BuildConfig.VERSION_NAME}）"
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
+    }
+
+    fun dismissUpdate() {
+        _state.update { it.copy(updateInfo = null) }
+    }
+
+    /** Remember a skipped version; a newer release will prompt again. */
+    fun skipUpdate(version: String) {
+        viewModelScope.launch { prefs.setSkippedVersion(version) }
+        _state.update { it.copy(updateInfo = null) }
+    }
+
+    fun clearSkippedVersion() {
+        viewModelScope.launch { prefs.setSkippedVersion("") }
+        _state.update { it.copy(skippedVersion = "") }
+    }
+
+    fun clearInfoMessage() {
+        _state.update { it.copy(infoMessage = null) }
     }
 
     fun clearError() {

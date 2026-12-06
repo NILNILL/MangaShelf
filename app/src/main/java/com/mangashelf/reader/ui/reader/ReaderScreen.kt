@@ -6,9 +6,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.rememberTransformableState
-import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,6 +58,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -113,27 +117,45 @@ fun ReaderScreen(
     var offset by remember { mutableStateOf(Offset.Zero) }
     var viewport by remember { mutableStateOf(IntSize.Zero) }
 
-    val transformState = rememberTransformableState { zoomChange, panChange, _ ->
+    fun applyGesture(zoomChange: Float, pan: Offset, centroid: Offset) {
+        if (viewport.width == 0 || viewport.height == 0) return
         val next = (scale * zoomChange).coerceIn(1f, 6f)
         if (next <= 1.001f) {
             scale = 1f
             offset = Offset.Zero
-            return@rememberTransformableState
+            return
         }
-        scale = next
+        val center = Offset(viewport.width / 2f, viewport.height / 2f)
+        val focus = centroid - center
+        val ratio = next / scale
         val maxX = viewport.width * (next - 1f) / 2f
         val maxY = viewport.height * (next - 1f) / 2f
-        offset = if (mode == ReaderMode.WEBTOON) {
-            // Webtoon keeps scrolling vertically; drag only pans horizontally.
-            Offset((offset.x + panChange.x).coerceIn(-maxX, maxX), 0f)
+        val nextX = ((offset.x - focus.x) * ratio + focus.x + pan.x).coerceIn(-maxX, maxX)
+        val nextY = if (mode == ReaderMode.WEBTOON) {
+            0f
         } else {
-            Offset(
-                (offset.x + panChange.x).coerceIn(-maxX, maxX),
-                (offset.y + panChange.y).coerceIn(-maxY, maxY),
-            )
+            ((offset.y - focus.y) * ratio + focus.y + pan.y).coerceIn(-maxY, maxY)
         }
+        scale = next
+        offset = Offset(nextX, nextY)
         if (mode == ReaderMode.WEBTOON) {
-            listState.dispatchRawDelta(-panChange.y)
+            // Two-finger drag still scrolls the strip vertically.
+            listState.dispatchRawDelta(-pan.y)
+        }
+    }
+
+    fun applyPan(pan: Offset) {
+        if (viewport.width == 0 || viewport.height == 0) return
+        val maxX = viewport.width * (scale - 1f) / 2f
+        val maxY = viewport.height * (scale - 1f) / 2f
+        if (mode == ReaderMode.WEBTOON) {
+            offset = Offset((offset.x + pan.x).coerceIn(-maxX, maxX), 0f)
+            listState.dispatchRawDelta(-pan.y)
+        } else {
+            offset = Offset(
+                (offset.x + pan.x).coerceIn(-maxX, maxX),
+                (offset.y + pan.y).coerceIn(-maxY, maxY),
+            )
         }
     }
 
@@ -182,10 +204,36 @@ fun ReaderScreen(
                 .pointerInput(Unit) {
                     detectTapGestures { onToggleChrome() }
                 }
-                .transformable(
-                    state = transformState,
-                    canPan = { scale > 1.001f },
-                ),
+                .pointerInput(mode) {
+                    // Intercept in the Initial pass so a two-finger gesture never
+                    // leaks into the pager / webtoon scroll.
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        var multiTouch = false
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val pressed = event.changes.count { it.pressed }
+                            if (pressed == 0) break
+                            when {
+                                pressed >= 2 -> {
+                                    multiTouch = true
+                                    applyGesture(
+                                        zoomChange = event.calculateZoom(),
+                                        pan = event.calculatePan(),
+                                        centroid = event.calculateCentroid(useCurrent = true),
+                                    )
+                                    event.changes.forEach { if (it.pressed) it.consume() }
+                                }
+                                // Keep the last finger from scrolling after a pinch.
+                                multiTouch -> event.changes.forEach { if (it.pressed) it.consume() }
+                                scale > 1.001f -> {
+                                    applyPan(event.calculatePan())
+                                    event.changes.forEach { if (it.pressed) it.consume() }
+                                }
+                            }
+                        }
+                    }
+                },
         ) {
             when (mode) {
                 ReaderMode.PAGED -> HorizontalPager(

@@ -17,7 +17,7 @@
 
 两个版本功能完全一致，只是更新检测不同，包名相同，任选其一安装即可。
 
-**下载**：[离线版 APK](release/MangaShelf-v1.3.1-offline.apk) · [联网版 APK](release/MangaShelf-v1.3.1-online.apk)
+**下载**：[离线版 APK](release/MangaShelf-v1.3.2-offline.apk) · [联网版 APK](release/MangaShelf-v1.3.2-online.apk)
 
 ## 功能
 
@@ -158,8 +158,8 @@ build.cmd
 产物位于 `app/build/outputs/apk/<edition>/release/`，脚本会复制两个版本到 `dist/`：
 
 ```
-dist/MangaShelf-v1.3.1-offline.apk
-dist/MangaShelf-v1.3.1-online.apk
+dist/MangaShelf-v1.3.2-offline.apk
+dist/MangaShelf-v1.3.2-online.apk
 ```
 
 也可以单独构建：
@@ -199,7 +199,7 @@ gradlew.bat testOfflineReleaseUnitTest
 
 ## 版本
 
-当前版本 1.3.1（离线版 / 联网版），更新记录见 [CHANGELOG.md](CHANGELOG.md)，详细说明见 [docs/软件说明.md](docs/软件说明.md)。
+当前版本 1.3.2（离线版 / 联网版），更新记录见 [CHANGELOG.md](CHANGELOG.md)，详细说明见 [docs/软件说明.md](docs/软件说明.md)。
 
 ## 开发者
 

@@ -28,3 +28,8 @@ Thumbs.db
 
 # --- Local GitHub export folder ---------------------------------------------
 github/
+
+# --- Local export staging ---
+.stage/
+.stage.zip
+

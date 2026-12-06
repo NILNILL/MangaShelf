@@ -177,6 +177,11 @@ fun SettingsScreen(
                     AboutRow("开发者", "NIL")
                     HorizontalDivider()
                     AboutRow("版本", versionName.ifBlank { "未知" })
+                    HorizontalDivider()
+                    AboutRow(
+                        "版本类型",
+                        if (BuildConfig.ONLINE) "联网版（可检测更新）" else "离线版（无网络）",
+                    )
                 }
             }
             Spacer(Modifier.size(10.dp))

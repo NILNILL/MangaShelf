@@ -37,6 +37,7 @@ import com.mangashelf.reader.data.ScrollPos
 import com.mangashelf.reader.data.SortMode
 import com.mangashelf.reader.data.UpdateChecker
 import com.mangashelf.reader.data.UpdateInfo
+import com.mangashelf.reader.data.UpdateResult
 import com.mangashelf.reader.util.NaturalOrder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -949,19 +950,33 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (_state.value.updateChecking) return
         viewModelScope.launch {
             _state.update { it.copy(updateChecking = true, infoMessage = null) }
-            val info = UpdateChecker.check(BuildConfig.UPDATE_API, BuildConfig.VERSION_NAME)
-            val skipped = _state.value.skippedVersion
-            val show = info != null && (manual || info.version != skipped)
-            _state.update {
-                it.copy(
-                    updateChecking = false,
-                    updateInfo = if (show) info else null,
-                    infoMessage = if (info == null && manual) {
-                        "已是最新版本（${BuildConfig.VERSION_NAME}）"
-                    } else {
-                        null
-                    },
-                )
+            when (val result = UpdateChecker.check(BuildConfig.UPDATE_API, BuildConfig.VERSION_NAME)) {
+                is UpdateResult.Success -> {
+                    val info = result.info
+                    val skipped = _state.value.skippedVersion
+                    val show = info != null && (manual || info.version != skipped)
+                    _state.update {
+                        it.copy(
+                            updateChecking = false,
+                            updateInfo = if (show) info else null,
+                            infoMessage = if (info == null && manual) {
+                                "已是最新版本（${BuildConfig.VERSION_NAME}）"
+                            } else {
+                                null
+                            },
+                        )
+                    }
+                }
+                is UpdateResult.Failure -> {
+                    _state.update {
+                        it.copy(
+                            updateChecking = false,
+                            updateInfo = null,
+                            // Only surface failures for manual checks; auto checks stay quiet.
+                            infoMessage = if (manual) "检查更新失败：${result.message}" else null,
+                        )
+                    }
+                }
             }
         }
     }

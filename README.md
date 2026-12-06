@@ -17,7 +17,7 @@
 
 两个版本功能完全一致，只是更新检测不同，包名相同，任选其一安装即可。
 
-**下载**：[离线版 APK](release/MangaShelf-v1.3.2-offline.apk) · [联网版 APK](release/MangaShelf-v1.3.2-online.apk)
+**下载**：[离线版 APK](release/MangaShelf-v1.3.3-offline.apk) · [联网版 APK](release/MangaShelf-v1.3.3-online.apk)
 
 ## 功能
 
@@ -67,7 +67,7 @@
 
 ### 更新检测（仅联网版）
 
-- 启动时访问本项目的 GitHub Releases，若有更高版本则弹窗提示版本号、更新说明与下载入口
+- 启动时访问本项目的 GitHub Releases，若有更高版本则弹窗提示版本号、更新说明与下载入口；GitHub API 限流时自动改用发布页跳转检测
 - 弹窗内可勾选**跳过这个版本**：勾选后该版本不再打扰，直到仓库发布更新的版本才会再次提示
 - 未勾选直接关闭：下次启动仍会提示
 - 设置 → 检测更新：手动检查，有更新时同样给出下载方式，无更新会提示已是最新版本
@@ -158,8 +158,8 @@ build.cmd
 产物位于 `app/build/outputs/apk/<edition>/release/`，脚本会复制两个版本到 `dist/`：
 
 ```
-dist/MangaShelf-v1.3.2-offline.apk
-dist/MangaShelf-v1.3.2-online.apk
+dist/MangaShelf-v1.3.3-offline.apk
+dist/MangaShelf-v1.3.3-online.apk
 ```
 
 也可以单独构建：
@@ -199,7 +199,7 @@ gradlew.bat testOfflineReleaseUnitTest
 
 ## 版本
 
-当前版本 1.3.2（离线版 / 联网版），更新记录见 [CHANGELOG.md](CHANGELOG.md)，详细说明见 [docs/软件说明.md](docs/软件说明.md)。
+当前版本 1.3.3（离线版 / 联网版），更新记录见 [CHANGELOG.md](CHANGELOG.md)，详细说明见 [docs/软件说明.md](docs/软件说明.md)。
 
 ## 开发者
 

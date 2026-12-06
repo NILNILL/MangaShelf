@@ -17,7 +17,9 @@
 
 两个版本功能完全一致，只是更新检测不同，包名相同，任选其一安装即可。
 
-**下载**：[1.3.2 联网版](release/MangaShelf-v1.3.2-online.apk) · [1.3.1 联网版（用于测试更新）](release/MangaShelf-v1.3.1-online.apk)
+**下载**：[1.3.2 离线版](release/MangaShelf-v1.3.2-offline.apk) · [1.3.2 联网版](release/MangaShelf-v1.3.2-online.apk)
+
+测试更新流程可装 [1.3.1 联网版](release/MangaShelf-v1.3.1-online.apk)（覆盖安装后能检测到 1.3.2）。
 
 ## 功能
 
